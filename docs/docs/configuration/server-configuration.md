@@ -348,7 +348,9 @@ Controls whether to compress audit log files.
 
 ### `OBOT_SERVER_MCPRUNTIME_BACKEND` {#obot_server_mcpruntime_backend}
 
-The runtime backend to use for running MCP servers: docker or kubernetes.
+The runtime backend to use for running MCP servers: `docker`, `kubernetes` (or `k8s`), or `disabled`.
+
+Use `disabled` when Obot should only connect to remote MCP servers (and vMCPs built from them). Hosted runtimes such as `npx`, `uvx`, `containerized`, and `openapi` are unavailable. This skips Docker and Kubernetes MCP hosting, including the Helm chart's MCP namespace RBAC and ClusterRole used for legacy Hosted Agents cleanup.
 
 **Default:** `kubernetes` in the helm chart, `docker` otherwise
 
