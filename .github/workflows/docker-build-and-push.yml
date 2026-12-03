@@ -65,13 +65,14 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          # Prefer explicit GHCR secrets when set; otherwise use the job token
-          # so a fork can push to ghcr.io/<owner>/<repo> without extra secrets.
-          username: ${{ secrets.GHCR_USERNAME != '' && secrets.GHCR_USERNAME || github.actor }}
-          password: ${{ secrets.GHCR_TOKEN != '' && secrets.GHCR_TOKEN || github.token }}
+          # Job token is enough to push ghcr.io/<owner>/<repo> with packages:write.
+          # Set repository secrets GHCR_USERNAME / GHCR_TOKEN to override.
+          username: ${{ vars.GHCR_USERNAME || github.actor }}
+          password: ${{ secrets.GHCR_TOKEN || github.token }}
 
       - name: Log in to Docker Hub
-        if: ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+        if: ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
+        continue-on-error: true
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -88,7 +89,7 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}:${{ github.ref_name }}
             ghcr.io/${{ github.repository }}-enterprise:${{ github.ref_name }}
-            ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') && secrets.DOCKERHUB_USERNAME != '' && format('docker.io/obot/{0}:{1}', github.event.repository.name, github.ref_name) || '' }}
+            ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') && format('docker.io/obot/{0}:{1}', github.event.repository.name, github.ref_name) || '' }}
           build-args: |
             BASE_IMAGE=ghcr.io/obot-platform/obot/base:latest
             MODEL_DATA_URL=https://upgrade-server.obot.ai/v1/model-data
@@ -107,7 +108,7 @@ jobs:
           TAGS: >-
             ghcr.io/${{ github.repository }}:${{ github.ref_name }}
             ghcr.io/${{ github.repository }}-enterprise:${{ github.ref_name }}
-            ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') && secrets.DOCKERHUB_USERNAME != '' && format('docker.io/obot/{0}:{1}', github.event.repository.name, github.ref_name) || '' }}
+            ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') && format('docker.io/obot/{0}:{1}', github.event.repository.name, github.ref_name) || '' }}
         run: |
           images=""
           for tag in ${TAGS}; do
@@ -135,7 +136,7 @@ jobs:
         run: |
           crane tag "ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME}" latest
           crane tag "ghcr.io/${GITHUB_REPOSITORY}-enterprise:${GITHUB_REF_NAME}" latest
-          if [ -n "${{ secrets.DOCKERHUB_USERNAME }}" ]; then
+          if crane digest "docker.io/obot/${GITHUB_REPOSITORY#*/}:${GITHUB_REF_NAME}" >/dev/null 2>&1; then
             crane tag "docker.io/obot/${GITHUB_REPOSITORY#*/}:${GITHUB_REF_NAME}" latest
           fi
 
@@ -152,8 +153,8 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: ${{ secrets.GHCR_USERNAME != '' && secrets.GHCR_USERNAME || github.actor }}
-          password: ${{ secrets.GHCR_TOKEN != '' && secrets.GHCR_TOKEN || github.token }}
+          username: ${{ vars.GHCR_USERNAME || github.actor }}
+          password: ${{ secrets.GHCR_TOKEN || github.token }}
 
       - name: Run Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
