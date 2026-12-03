@@ -51,7 +51,7 @@ The Helm installation runs Obot as pods in the installation's namespace. Configu
 
 | MCP arrangement | Placement and responsibility |
 |---|---|
-| Hosted by Obot | Obot creates separate MCP workloads in the configured MCP namespace, normally in the same cluster. With a Helm release named `obot`, the default MCP namespace is `obot-mcp`. |
+| Hosted by Obot | Obot creates separate MCP workloads in the configured MCP namespace, normally in the same cluster. With a Helm release named `obot`, the default MCP namespace is `obot-mcp`. Set `OBOT_SERVER_MCPRUNTIME_BACKEND=disabled` to turn hosting off and use remote MCP servers only. |
 | Remote, directly reachable | A vendor or your organization operates the service independently. Its location can be another cluster, a VM, or a hosted service; Obot connects to its reachable HTTP/S endpoint. |
 | Private remote service | An admin deploys a tunnel client with access to the service's private network. The client may be a CLI process, container, or a separately managed pod, and must also reach Obot. |
 

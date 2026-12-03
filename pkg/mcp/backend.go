@@ -29,6 +29,8 @@ const (
 	runtimeBackendDocker          = "docker"
 	RuntimeBackendKubernetes      = "kubernetes"
 	runtimeBackendKubernetesShort = "k8s"
+	// RuntimeBackendDisabled proxies remote/vMCP servers only and does not host workloads.
+	RuntimeBackendDisabled = "disabled"
 )
 
 var (
