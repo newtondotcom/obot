@@ -16,8 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/obot-platform/obot/pkg/modeldata"
-
 	"github.com/adrg/xdg"
 	"github.com/glebarez/sqlite"
 	kinmdb "github.com/obot-platform/kinm/pkg/db"
@@ -27,6 +25,7 @@ import (
 	"github.com/obot-platform/nah/pkg/router"
 	apiclienttypes "github.com/obot-platform/obot/apiclient/types"
 	"github.com/obot-platform/obot/pkg/accesscontrolrule"
+	"github.com/obot-platform/obot/pkg/agentdelegation"
 	"github.com/obot-platform/obot/pkg/api/authn"
 	"github.com/obot-platform/obot/pkg/api/authz"
 	"github.com/obot-platform/obot/pkg/api/handlers"
@@ -55,6 +54,7 @@ import (
 	"github.com/obot-platform/obot/pkg/mcp"
 	"github.com/obot-platform/obot/pkg/mcptester"
 	"github.com/obot-platform/obot/pkg/modelaccesspolicy"
+	"github.com/obot-platform/obot/pkg/modeldata"
 	"github.com/obot-platform/obot/pkg/otel"
 	"github.com/obot-platform/obot/pkg/producttelemetry"
 	"github.com/obot-platform/obot/pkg/proxy"
@@ -71,6 +71,7 @@ import (
 	"github.com/obot-platform/obot/pkg/system"
 	"github.com/obot-platform/obot/pkg/tunnel"
 	"github.com/obot-platform/obot/pkg/upgrade"
+	"github.com/obot-platform/obot/pkg/vmcp"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 	coordinationv1 "k8s.io/api/coordination/v1"
@@ -198,7 +199,10 @@ type Services struct {
 	LocalServerURL    string
 	MCPSessionManager *mcp.SessionManager
 	TunnelManager     *tunnel.Manager
-	OAuthServerConfig handlers.OAuthAuthorizationServerConfig
+	// NotifyVMCPToolsChanged tells the open sessions of a vMCP connection that their tools changed.
+	// The API router sets it once the MCP gateway exists; it is nil before then.
+	NotifyVMCPToolsChanged func(connectionID, userID string)
+	OAuthServerConfig      handlers.OAuthAuthorizationServerConfig
 
 	// Global token storage client for MCP OAuth
 	MCPOAuthTokenStorage         mcp.GlobalTokenStore
@@ -225,6 +229,14 @@ type Services struct {
 	DefaultSkillRepoRef         string
 	// EgressAuditLogRetentionDays is how long egress audit logs are kept. 0 keeps them forever.
 	EgressAuditLogRetentionDays int
+
+	// VMCPPreconfiguredOAuth stores the OAuth grants that administrators preconfigure for the remote components of
+	// shared vMCPs, which every user and agent of the vMCP uses for the component.
+	VMCPPreconfiguredOAuth *vmcp.PreconfiguredOAuthStore
+
+	// AgentDelegationCleanup removes what users set up through agents when a delegation is revoked, and when an agent
+	// or a user is deleted.
+	AgentDelegationCleanup agentdelegation.Cleanup
 
 	// Used for indexed lookups of access control rules.
 	AccessControlRuleHelper *accesscontrolrule.Helper
@@ -745,6 +757,7 @@ func New(ctx context.Context, config Config) (*Services, error) {
 		postgresDSN = config.DSN
 	}
 
+	// The token service issues and authenticates tokens for agents as for users.
 	persistentTokenServer, err := persistent.NewTokenService(config.Hostname, gatewayClient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to setup persistent token service: %w", err)
@@ -851,7 +864,18 @@ func New(ctx context.Context, config Config) (*Services, error) {
 	webhookHelper := mcp.NewWebhookHelper(mcpWebhookValidationInformer.GetIndexer(), config.Hostname)
 
 	mcpOAuthTokenStorage := mcp.NewGlobalTokenStore(gatewayClient)
-	mcpSessionManager, err := mcp.NewSessionManager(ctx, config.EnableAuthentication, config.DevMode, mcpOAuthTokenStorage, persistentTokenServer, config.Hostname, config.HTTPListenPort, mcp.Options(config.MCPConfig), webhookHelper, localK8sConfig, apiLocalK8sClient, localCacheClient, storageClient, gatewayClient, config.ServiceNamespace, tunnelManager)
+	// Grants of components whose URL comes from the vMCP's fixed configuration are bound to the URL it resolves to, and
+	// grants the vMCP controller deletes with a removed component or vMCP are audited as the system's.
+	vmcpPreconfiguredOAuth := vmcp.NewPreconfiguredOAuthStore(gatewayClient, mcp.NewComponentTargets(gatewayClient), func(ctx context.Context, vmcpID, componentID, reason string) {
+		gatewayClient.RecordAdminAuditEvent(ctx, client.AdminAuditEventInput{
+			Actor:        types.AdminAuditActorSystem,
+			Action:       types.AdminAuditActionVMCPPreconfiguredOAuthDelete,
+			ResourceKind: types.AdminAuditResourceVMCP,
+			ResourceID:   vmcpID,
+			Details:      map[string]any{"componentID": componentID, "reason": reason},
+		})
+	})
+	mcpSessionManager, err := mcp.NewSessionManager(ctx, config.EnableAuthentication, config.DevMode, mcpOAuthTokenStorage, persistentTokenServer, config.Hostname, config.HTTPListenPort, mcp.Options(config.MCPConfig), webhookHelper, localK8sConfig, apiLocalK8sClient, localCacheClient, storageClient, gatewayClient, config.ServiceNamespace, tunnelManager, vmcpPreconfiguredOAuth, r.Backend())
 	if err != nil {
 		return nil, err
 	}
@@ -923,78 +947,7 @@ func New(ctx context.Context, config Config) (*Services, error) {
 		return nil, err
 	}
 
-	if err = skillAccessRuleInformer.AddIndexers(map[string]gocache.IndexFunc{
-		skillaccessrule.SkillIDIndex: func(obj any) ([]string, error) {
-			rule := obj.(*v1.SkillAccessRule)
-			var results []string
-			for _, resource := range rule.Spec.Manifest.Resources {
-				if resource.Type == apiclienttypes.SkillResourceTypeSkill {
-					results = append(results, resource.ID)
-				}
-			}
-			return results, nil
-		},
-		skillaccessrule.RepositoryIDIndex: func(obj any) ([]string, error) {
-			rule := obj.(*v1.SkillAccessRule)
-			var results []string
-			for _, resource := range rule.Spec.Manifest.Resources {
-				if resource.Type == apiclienttypes.SkillResourceTypeSkillRepository {
-					results = append(results, resource.ID)
-				}
-			}
-			return results, nil
-		},
-		skillaccessrule.ResourceSelectorIndex: func(obj any) ([]string, error) {
-			rule := obj.(*v1.SkillAccessRule)
-			var results []string
-			for _, resource := range rule.Spec.Manifest.Resources {
-				if resource.Type == apiclienttypes.SkillResourceTypeSelector {
-					results = append(results, resource.ID)
-				}
-			}
-			return results, nil
-		},
-		skillaccessrule.UserIDIndex: func(obj any) ([]string, error) {
-			rule := obj.(*v1.SkillAccessRule)
-			var results []string
-			for _, subject := range rule.Spec.Manifest.Subjects {
-				if subject.Type == apiclienttypes.SubjectTypeUser {
-					results = append(results, subject.ID)
-				}
-			}
-			return results, nil
-		},
-		skillaccessrule.GroupIDIndex: func(obj any) ([]string, error) {
-			rule := obj.(*v1.SkillAccessRule)
-			var results []string
-			for _, subject := range rule.Spec.Manifest.Subjects {
-				if subject.Type == apiclienttypes.SubjectTypeGroup {
-					results = append(results, subject.ID)
-				}
-			}
-			return results, nil
-		},
-		skillaccessrule.ObotGroupIDIndex: func(obj any) ([]string, error) {
-			rule := obj.(*v1.SkillAccessRule)
-			var results []string
-			for _, subject := range rule.Spec.Manifest.Subjects {
-				if subject.Type == apiclienttypes.SubjectTypeObotGroup {
-					results = append(results, subject.ID)
-				}
-			}
-			return results, nil
-		},
-		skillaccessrule.SubjectSelectorIndex: func(obj any) ([]string, error) {
-			rule := obj.(*v1.SkillAccessRule)
-			var results []string
-			for _, subject := range rule.Spec.Manifest.Subjects {
-				if subject.Type == apiclienttypes.SubjectTypeSelector {
-					results = append(results, subject.ID)
-				}
-			}
-			return results, nil
-		},
-	}); err != nil {
+	if err = skillAccessRuleInformer.AddIndexers(skillaccessrule.Indexers()); err != nil {
 		return nil, err
 	}
 
@@ -1091,8 +1044,7 @@ func New(ctx context.Context, config Config) (*Services, error) {
 		return nil, err
 	}
 
-	gatewayOpts := gserver.Options(config.GatewayConfig)
-	gatewayServer, err := gserver.New(gatewayDB, persistentTokenServer, providerDispatcher, acrHelper, mapHelper, gatewayOpts)
+	gatewayServer, err := gserver.New(gatewayDB, persistentTokenServer, providerDispatcher, acrHelper, mapHelper, gserver.Options(config.GatewayConfig))
 	if err != nil {
 		return nil, err
 	}
@@ -1145,6 +1097,9 @@ func New(ctx context.Context, config Config) (*Services, error) {
 		// non-user principals, so they must come after the UserDecorator.
 		authenticators = union.New(authenticators, gserver.NewDeviceEnrollmentAuthenticator(gatewayClient))
 		authenticators = union.New(authenticators, gserver.NewDeviceAuthenticator(gatewayClient))
+		// Tokens with which an agent acts on behalf of a user, on the routes that accept them only. It runs ahead of
+		// the token service, which refuses those tokens everywhere.
+		authenticators = union.New(authenticators, gserver.NewDelegatedTokenAuthenticator(gatewayClient, persistentTokenServer))
 		// Persistent Token Auth
 		authenticators = union.New(authenticators, persistentTokenServer)
 		// Add bootstrap auth
@@ -1178,13 +1133,18 @@ func New(ctx context.Context, config Config) (*Services, error) {
 			}
 		}
 	} else {
-		// "Authentication Disabled" flow
+		// "Authentication Disabled" flow. Every request that no credential below authenticates is the "nobody" owner's.
+		// Agents still authenticate with their API keys or issued tokens; users' API keys are not checked here.
 
 		// Add gateway user info if token auth worked
 		authenticators = client.NewUserDecorator(authenticators, gatewayClient, entitlementProvider)
 
 		// Tunnel authenticator
 		authenticators = union.New(authenticators, tunnel.NewTunnelAuthenticator(storageClient))
+
+		// Tokens with which an agent acts on behalf of a user, on the routes that accept them only, ahead of the token
+		// service, which refuses them everywhere. A refused one never reaches the "nobody" owner (see WithNoAuth).
+		authenticators = union.New(authenticators, gserver.NewDelegatedTokenAuthenticator(gatewayClient, persistentTokenServer))
 
 		// Persistent Token Auth
 		authenticators = union.New(authenticators, persistentTokenServer)
@@ -1194,8 +1154,9 @@ func New(ctx context.Context, config Config) (*Services, error) {
 		authenticators = union.New(authenticators, gserver.NewDeviceEnrollmentAuthenticator(gatewayClient))
 		authenticators = union.New(authenticators, gserver.NewDeviceAuthenticator(gatewayClient))
 
-		// Add no auth authenticator
-		authenticators = union.New(authenticators, authn.NewNoAuth(gatewayClient))
+		// Add no auth authenticator. Agents' credentials fail closed ahead of it: a refused agent API key or token is
+		// never the "nobody" owner's (see WithNoAuth).
+		authenticators = gserver.WithNoAuth(authenticators, gatewayClient, persistentTokenServer)
 	}
 
 	// Bridge requests use a non-user principal and can also carry the remote
@@ -1244,7 +1205,7 @@ func New(ctx context.Context, config Config) (*Services, error) {
 		ClientIDMetadataDocumentSupported: true,
 	}
 
-	authorizer := authz.NewAuthorizer(gatewayClient, r.Backend(), storageClient, config.DevMode, acrHelper, skillAccessRuleHelper, gatewayClient)
+	authorizer := authz.NewAuthorizer(gatewayClient, r.Backend(), storageClient, config.DevMode, acrHelper, skillAccessRuleHelper, gatewayClient, config.Hostname, config.UIHostname)
 
 	versionChecker, err := upgrade.NewVersionChecker(ctx, upgrade.VersionCheckerOptions{
 		GatewayClient:      gatewayClient,
@@ -1303,6 +1264,8 @@ func New(ctx context.Context, config Config) (*Services, error) {
 		ProviderRegistryPaths:        config.ProviderRegistries,
 		GatewayServer:                gatewayServer,
 		AuthEnabled:                  config.EnableAuthentication,
+		VMCPPreconfiguredOAuth:       vmcpPreconfiguredOAuth,
+		AgentDelegationCleanup:       vmcp.NewDelegatedSetupCleanup(storageClient, gatewayClient),
 		Bootstrapper:                 bootstrapper,
 		LocalAuthProvider:            localAuthProvider,
 		BifrostEngine:                bifrostEngine,
