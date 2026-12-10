@@ -34,7 +34,6 @@ var (
 			"POST   /api/vmcps",
 			"GET    /api/vmcps/{vmcp_id}",
 			"POST   /api/vmcps/{vmcp_id}/launch",
-			"POST   /api/vmcps/{vmcp_id}/check-oauth",
 			"GET    /api/vmcps/{vmcp_id}/oauth-url",
 			"DELETE /api/vmcps/{vmcp_id}/oauth",
 			"GET    /api/vmcps/{vmcp_id}/oauth-status",
@@ -124,6 +123,12 @@ var (
 			"GET    /api/oauth/vmcp/{mcp_id}",
 		},
 		types.GroupCompositeMCP: {
+			"GET    /mcp-connect-composite/{mcp_id}",
+			"POST   /mcp-connect-composite/{mcp_id}",
+			"DELETE /mcp-connect-composite/{mcp_id}",
+		},
+		// A public vMCP request forwarded to its connection's owner arrives on the composite route.
+		types.GroupVMCPHandoff: {
 			"GET    /mcp-connect-composite/{mcp_id}",
 			"POST   /mcp-connect-composite/{mcp_id}",
 			"DELETE /mcp-connect-composite/{mcp_id}",

@@ -35,7 +35,7 @@ require (
 	github.com/go-git/go-git/v5 v5.19.2
 	github.com/go-jose/go-jose/v4 v4.1.6
 	github.com/go-logr/logr v1.4.4
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.1-0.20261204065531-fbcecfe98dc2
 	github.com/google/cel-go v0.30.0
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
@@ -54,7 +54,7 @@ require (
 	github.com/obot-platform/chat-completion-client v0.0.0-20260529163740-88dd50945c18
 	github.com/obot-platform/cmd v0.0.0-20260707150346-5103d461ab67
 	github.com/obot-platform/kinm v0.0.0-20260903173654-2231aa14b6a7
-	github.com/obot-platform/mmmcp v0.2.3-0.20261203173654-66fc32154ccb
+	github.com/obot-platform/mmmcp v0.2.3-0.20261208010224-f2e7dbd6cb3f
 	github.com/obot-platform/nah v0.0.0-20261002170724-dceda7103076
 	github.com/obot-platform/obot/apiclient v0.0.0-20250813183905-ade719c1e8bf
 	github.com/obot-platform/obot/logger v0.0.0-20241217130503-4004a5c69f32

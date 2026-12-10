@@ -240,6 +240,11 @@ const sidebars = {
 					"type": "doc",
 					"id": "device-management/enforcement",
 					"label": "Policy enforcement"
+				},
+				{
+					"type": "doc",
+					"id": "device-management/claude-code",
+					"label": "Claude Code reference deployment"
 				}
 			]
 		},
@@ -273,6 +278,11 @@ const sidebars = {
 					"type": "doc",
 					"id": "security/authentication",
 					"label": "User sign-in and identity"
+				},
+				{
+					"type": "doc",
+					"id": "security/support-recovery",
+					"label": "Support recovery links"
 				},
 				{
 					"type": "doc",

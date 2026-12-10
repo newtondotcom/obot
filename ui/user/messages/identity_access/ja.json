@@ -247,7 +247,6 @@
 	"identity_access_col_role": "ロール",
 	"identity_access_create_agent_identity": "エージェントを作成",
 	"identity_access_create_api_key": "API キーを作成",
-	"identity_access_current_access_all_hosted_agents": "すべてのホスト型エージェント",
 	"identity_access_current_access_all_mcp_servers": "すべての MCP サーバー",
 	"identity_access_current_access_all_models": "すべてのモデル",
 	"identity_access_current_access_all_skills": "すべてのスキル",
@@ -262,7 +261,6 @@
 	"identity_access_current_access_no_mcp_in_registry": "このレジストリを通じて付与されている MCP サーバーはありません。",
 	"identity_access_current_access_no_policies_group": "現在このグループに適用されているポリシーはありません。",
 	"identity_access_current_access_no_policies_user": "現在このユーザーに適用されているポリシーはありません。",
-	"identity_access_current_access_noun_hosted_agents": "ホスト型エージェント",
 	"identity_access_current_access_noun_mcp_servers": "MCP サーバー",
 	"identity_access_current_access_noun_models": "モデル",
 	"identity_access_current_access_noun_resources": "リソース",
@@ -341,6 +339,8 @@
 	"identity_access_on_behalf_of_placeholder": "エージェントが代理したユーザーでフィルター...",
 	"identity_access_on_behalf_of_description": "エージェントが代理したユーザー",
 	"identity_access_name_deleted": "{name}（削除済み）",
+	"identity_access_recovery_finish": "復旧を終了",
+	"identity_access_recovery_session_banner": "サポートによる復旧のため {email} としてサインインしています。利用できるのは認証プロバイダーの設定のみです。",
 	"identity_access_return_hosts_add": "ホストを追加",
 	"identity_access_return_hosts_description": "ユーザーが承認またはキャンセルした後、エージェントはユーザーのブラウザをこれらのホストのいずれかに戻します。agent.example.com や localhost:3000 のように、ホスト名または IP アドレスと、必要に応じてポートを指定します。リターン URL は https である必要があります。ただし、リストにある localhost またはループバックアドレスへの http は許可されます。",
 	"identity_access_return_hosts_label": "ホスト",
@@ -594,6 +594,8 @@
 	"identity_access_users_local_accounts_retry": "再試行",
 	"identity_access_users_obot_admin": "Obot 管理者",
 	"identity_access_users_owner_description": "オーナーはプラットフォームのすべての項目を管理でき、他のユーザーにオーナーロールを割り当てることもできます。",
+	"identity_access_users_recovery_badge": "サポートによる復旧",
+	"identity_access_users_recovery_tooltip": "Obot サポートが発行したリンクによるサポート復旧セッションは、このユーザーとしてサインインします。このセッションで行えるのはサインインの修復のみです。",
 	"identity_access_users_requires_password_change": "パスワードの変更が必要です",
 	"identity_access_users_scim_managed_tooltip": "このユーザーの状態は、ID プロバイダーが SCIM で管理しています。変更はそちらで行ってください。",
 	"identity_access_users_search_placeholder": "名前またはメールで検索...",
@@ -672,5 +674,6 @@
 	"identity_access_delegation_setup_disconnect_msg": "{name} のアカウントを切断しますか？",
 	"identity_access_delegation_setup_disconnect_note": "必要になったときにエージェントから再接続を求められます。",
 	"identity_access_delegation_setup_oauth_denied": "アカウントの接続が拒否されました。",
-	"identity_access_delegation_setup_oauth_failed": "アカウントの接続に失敗しました。もう一度お試しください。"
+	"identity_access_delegation_setup_oauth_failed": "アカウントの接続に失敗しました。もう一度お試しください。",
+	"identity_access_auth_providers_local_auth_email_invalid": "name@example.com のような有効なメールアドレスを入力してください。"
 }

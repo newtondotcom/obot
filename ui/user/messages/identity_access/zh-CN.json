@@ -247,7 +247,6 @@
 	"identity_access_col_role": "角色",
 	"identity_access_create_agent_identity": "创建智能体",
 	"identity_access_create_api_key": "创建 API 密钥",
-	"identity_access_current_access_all_hosted_agents": "所有托管智能体",
 	"identity_access_current_access_all_mcp_servers": "所有 MCP 服务器",
 	"identity_access_current_access_all_models": "所有模型",
 	"identity_access_current_access_all_skills": "所有技能",
@@ -262,7 +261,6 @@
 	"identity_access_current_access_no_mcp_in_registry": "没有通过此注册表授予的 MCP 服务器。",
 	"identity_access_current_access_no_policies_group": "当前没有适用于此用户组的策略。",
 	"identity_access_current_access_no_policies_user": "当前没有适用于此用户的策略。",
-	"identity_access_current_access_noun_hosted_agents": "托管智能体",
 	"identity_access_current_access_noun_mcp_servers": "MCP 服务器",
 	"identity_access_current_access_noun_models": "模型",
 	"identity_access_current_access_noun_resources": "资源",
@@ -341,6 +339,8 @@
 	"identity_access_on_behalf_of_placeholder": "按代理所代表的用户筛选...",
 	"identity_access_on_behalf_of_description": "代理所代表的用户",
 	"identity_access_name_deleted": "{name}（已删除）",
+	"identity_access_recovery_finish": "完成恢复",
+	"identity_access_recovery_session_banner": "已以 {email} 身份登录以进行支持恢复。仅可使用身份验证提供商设置。",
 	"identity_access_return_hosts_add": "添加主机",
 	"identity_access_return_hosts_description": "用户批准或取消后，代理会把用户的浏览器送回其中一个主机。请使用主机名或 IP 地址，可带端口，例如 agent.example.com 或 localhost:3000。返回 URL 必须使用 https，但列表中的 localhost 或环回地址允许使用普通 http。",
 	"identity_access_return_hosts_label": "主机",
@@ -594,6 +594,8 @@
 	"identity_access_users_local_accounts_retry": "重试",
 	"identity_access_users_obot_admin": "Obot 管理员",
 	"identity_access_users_owner_description": "所有者可以管理平台的所有方面，还可以将所有者角色分配给其他用户。",
+	"identity_access_users_recovery_badge": "支持恢复",
+	"identity_access_users_recovery_tooltip": "支持恢复会话通过 Obot 支持团队签发的链接以此用户身份登录，该会话只能修复登录。",
 	"identity_access_users_requires_password_change": "需要更改密码",
 	"identity_access_users_scim_managed_tooltip": "此用户的状态由身份提供商通过 SCIM 管理。请在那里更改。",
 	"identity_access_users_search_placeholder": "按名称或邮箱搜索...",
@@ -672,5 +674,6 @@
 	"identity_access_delegation_setup_disconnect_msg": "断开 {name} 的账户？",
 	"identity_access_delegation_setup_disconnect_note": "代理需要时会请您重新连接。",
 	"identity_access_delegation_setup_oauth_denied": "账户连接被拒绝。",
-	"identity_access_delegation_setup_oauth_failed": "连接账户失败。请重试。"
+	"identity_access_delegation_setup_oauth_failed": "连接账户失败。请重试。",
+	"identity_access_auth_providers_local_auth_email_invalid": "请输入有效的电子邮件地址，例如 name@example.com。"
 }

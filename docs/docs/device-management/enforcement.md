@@ -6,9 +6,14 @@ title: "Policy enforcement"
 
 Tool call enforcement controls which tool calls Claude Code, Codex, Cursor, and Kiro may run on enrolled devices. Before a supported client runs a tool, Obot Sentry checks it against the allowlist for the device configuration. A call runs only when an allow rule matches it.
 
-:::note
-Tool call enforcement is experimental.
-:::
+Support for enforcement differs by client:
+
+| Client | Support level |
+|--------|---------------|
+| Claude Code | Stable |
+| Codex | Beta |
+| Grok Build / Cursor | Beta |
+| Kiro | Beta |
 
 ### What enforcement does {#what-enforcement-does}
 
@@ -35,11 +40,11 @@ Cover this in your MDM:
 - Decide how to handle workspace trust. Setting Kiro's `security.workspace.trust.enabled` to `false` treats every folder as trusted, so the hooks always run, but it also turns off Kiro's protection against untrusted repositories, and users can change it back. Obot Sentry does not change this setting.
 - Tell users to restart Kiro after they trust a new folder.
 
-The Kiro CLI runs these hooks only on its v3 agent engine. Sessions on the v2 engine are neither checked nor audited. Recent CLI versions use v3 for interactive sessions by default, but use v2 for `--no-interactive` or piped sessions, when resuming a v2 session, or when the user chooses it with `--v2` or the `chat.agentEngine` setting. Obot Sentry does not change the engine setting. If you set `chat.agentEngine` to `v3` through your MDM, users can still choose v2 for a single session with `--v2`.
+The Kiro CLI runs these hooks only on its v3 agent engine. Sessions on the v2 engine are neither checked nor audited. When enforcement is on, Obot Sentry turns the v2 engine off in Kiro's managed settings file. See [Kiro hooks and managed settings](#kiro).
 :::
 
 :::important
-If a device receives server-managed settings, an MDM policy, or a policy helper for Claude Code, set `managedSourcesBehavior` to `merge`. Otherwise Claude Code ignores Obot Sentry's hooks. See [Managed settings sources](#claude-code-managed-settings-sources).
+If a device receives server-managed settings or an MDM policy for Claude Code, set `managedSourcesBehavior` to `merge`. Otherwise Claude Code ignores Obot Sentry's hooks. Don't configure a Claude Code policy helper. See [Managed settings sources](#claude-code-managed-settings-sources).
 :::
 
 ### Configure enforcement {#configure-enforcement}
@@ -106,26 +111,68 @@ Obot Sentry leaves both settings in place when you turn off the device enforceme
 
 Claude Code ranks its managed settings sources from highest to lowest:
 
-1. A policy helper, which is a program an administrator configures to supply settings.
-2. Server-managed settings.
-3. An MDM policy. This is the `com.anthropic.claudecode` preference domain on macOS and `HKLM\SOFTWARE\Policies\ClaudeCode` on Windows.
-4. The managed settings file and its `managed-settings.d` folder.
+1. Server-managed settings.
+2. An MDM policy. This is the `com.anthropic.claudecode` preference domain on macOS and `HKLM\SOFTWARE\Policies\ClaudeCode` on Windows.
+3. The managed settings file and its `managed-settings.d` folder.
 
 On Windows, Claude Code also reads `HKCU\SOFTWARE\Policies\ClaudeCode`. It ranks below the managed settings file and can't override it.
 
 A higher source is any source ranked above the managed settings file. By default, Claude Code applies only the highest-ranked source that sets anything besides `managedSourcesBehavior`. If a device receives a higher source, Claude Code ignores the managed settings file, including Obot Sentry's hooks. Obot Sentry then neither checks nor audits Claude Code calls on that device, and it still reports the hooks as installed.
 
-To check a device for server-managed settings or an MDM policy, start Claude Code with `--debug-file <path>`. In the log, an `MDM settings found` line lists the keys Claude Code found in an MDM policy. A `Remote settings` line says whether Claude Code loaded server-managed settings. Claude Code also caches a user's server-managed settings in `remote-settings.json` in the user's Claude configuration folder. You configure a policy helper yourself, so check your own deployment for one.
+To check a device for server-managed settings or an MDM policy, start Claude Code with `--debug-file <path>`. In the log, an `MDM settings found` line lists the keys Claude Code found in an MDM policy. A `Remote settings` line says whether Claude Code loaded server-managed settings. Claude Code also caches a user's server-managed settings in `remote-settings.json` in the user's Claude configuration folder.
 
-If your organization deploys a higher source, set `managedSourcesBehavior` to `merge` in the highest-ranked source that contains other settings. Claude Code then also applies the managed settings file. With `merge`, these rules apply:
+If your organization deploys a higher source, set `managedSourcesBehavior` to `merge` in each higher source. Claude Code then also applies the managed settings file. Set it in each one because the highest-ranked source can differ between users of the same device: server-managed settings reach only users signed in to your organization.
+
+With `merge`, these rules apply:
 
 - A higher source can't override the [plugin settings](#claude-code-plugin-settings) that Obot Sentry writes. It can still turn the hooks off with `"disableAllHooks": true`, so don't set that in any managed source.
 - Obot Sentry reads MCP servers from the managed settings file and not from higher sources. It blocks calls to a server that only a higher source defines.
 - If a higher source and the managed settings file define a server under the same name, Claude Code runs the higher source's definition and Obot Sentry checks the file's definition. Don't define a server under the same name in both.
 
+Don't configure a `policyHelper`. A policy helper is a program that computes Claude Code's managed settings at startup. When the helper runs, its output replaces the MDM policy and the managed settings file, so Claude Code ignores Obot Sentry's hooks and plugin settings. `managedSourcesBehavior` doesn't change this.
+
 Server-managed settings follow the claude.ai organization the user signs in to. If a user signs in to another organization, Claude Code can apply that organization's settings and ignore the managed settings file.
 
-To limit which organizations users can sign in to, set `forceLoginOrgUUID` in the highest-ranked source you deploy on the device. Claude Code reads it from the managed settings file only when no higher source contains other settings, or when the highest one sets `merge`. Don't rely on server-managed settings for this, because a user signed in to another organization never receives them. It is not known whether `forceLoginOrgUUID` stops another organization's settings from replacing the managed settings file.
+To stop users from signing in to another organization, set `forceLoginOrgUUID`. See Anthropic's [managed settings documentation](https://code.claude.com/docs/en/managed-settings#which-managed-source-supplies-login-keys) for where to set it.
+
+### Kiro hooks and managed settings {#kiro}
+
+Obot Sentry installs Kiro's hooks in `obot-sentry.json` in each user's `~/.kiro/hooks` folder. Kiro has no machine-wide hook file.
+
+#### The hook file {#kiro-hook-file}
+
+Kiro skips a whole hook file when any entry in it is invalid. So each hook check replaces `obot-sentry.json` whole and keeps nothing else in it. Put your own Kiro hooks in another file in `~/.kiro/hooks`.
+
+Kiro blocks a tool call only when a hook exits with status 2. The enforcement hook's command ends in `|| exit 2`, so Kiro blocks the call when the `obot-sentry` binary is missing or crashes. This has two consequences:
+
+- If you remove the binary from a device with enforcement on and leave the hook file, Kiro blocks every tool call. Run `obot-sentry hook-uninstall` before you remove the binary, as the install package's `INSTRUCTIONS.md` describes, or delete each user's `obot-sentry.json` afterward.
+- The hook has a 30-second timeout. If the hook runs past it, Kiro stops the hook and runs the call.
+
+#### The v2 agent engine {#kiro-v2-engine}
+
+When enforcement is on, Obot Sentry sets `"cli_v2.enabled": false` under `settings` in Kiro's managed settings file. The file is `/Library/Application Support/Kiro/managed-settings.json` on macOS and `C:\ProgramData\Kiro\managed-settings.json` on Windows. Users can't override it, and it applies even when `KIRO_HOME` is set.
+
+With the setting in place, the Kiro CLI exits with status 5 when asked to start a v2 session. The CLI uses v2 by default for `--no-interactive` and piped sessions, so scripts that run it that way fail until they pass `--v3`.
+
+Obot Sentry changes nothing else in the file. Kiro denies every tool call when the file has `settings` without `rules`. So when Obot Sentry adds `settings` itself, it also adds an empty `rules` array if the file has none. If the file already has `settings` without `rules`, Obot Sentry leaves `rules` out, and Kiro keeps denying every call until you add it.
+
+Obot Sentry does not edit a managed settings file in these cases:
+
+- The file is not strict JSON, or it starts with a byte-order mark.
+- Its `settings` is not an object, or its `rules` is not an array.
+- It repeats a key in a way that keeps the edit from taking effect.
+
+Obot Sentry then records a failure in `hook-install.log` on every run and still installs the other hooks. Fix or remove the file.
+
+Obot Sentry leaves the setting in place when you turn off the device enforcement setting or uninstall Obot Sentry, because it can't tell whether an administrator set it. To allow v2 again, first turn off **Enforce tool calls on enrolled devices** and deliver the change as described in [Settings and updates](./enroll.md#settings-and-updates), or uninstall Obot Sentry. Then remove `cli_v2.enabled` from the file.
+
+On Windows, standard users can create folders in `C:\ProgramData` by default. A user who creates `C:\ProgramData\Kiro` before Obot Sentry does may keep control of the file. Create the folder through your MDM with permissions that let only administrators write to it.
+
+#### Kiro Powers {#kiro-powers}
+
+A Kiro Power can bundle MCP servers. Kiro names each one `power-<power>-<server>`, and Obot Sentry identifies it from the Power's files in `~/.kiro/powers`.
+
+When Kiro is started with `KIRO_POWERS_HOME` set, it loads Powers from that folder, and Obot Sentry can't tell which server a Power's name stands for. While the variable is set, Obot Sentry blocks every call to a server whose name could be a Power's. Those are servers whose name is `power` or starts with `power-` or `power_`, in any letter case. Kiro treats a space like a hyphen and ignores most other punctuation in a server's name, and Obot Sentry does the same. The block includes an ordinary server with such a name, for example `power-bi`.
 
 ### Review enforcement decisions {#review-enforcement-decisions}
 
@@ -174,10 +221,11 @@ obot-sentry enforce resolve --agent claude-code --server linear --server-source 
 
 ### What a determined user can get around {#what-a-determined-user-can-get-around}
 
-Enforcement depends on files and settings that the user can change on their own device. A user who means to use an unapproved MCP server can do so in ways that include:
+Enforcement depends on files and settings that the user can change on their own device. A user who means to use an unapproved MCP server can do so in ways that include the cases below. For Claude Code, managed settings prevent several of them. See [Claude Code reference deployment](./claude-code.md).
 
-- **Removing the hooks.** Kiro hooks are installed in the user's home directory, so the user can edit or delete them, or turn them off in Kiro's Agent Hooks panel, until Obot Sentry's next hook check restores them. See [Hook maintenance](./enroll.md#hook-maintenance). Claude Code, Codex, and Cursor hooks are installed in machine-wide files, so they are only as protected as those files' permissions. Use your MDM to check that the hook files are in place and to report devices where they're missing as out of compliance.
-- **Relocating Kiro's configuration.** When the `KIRO_HOME` environment variable is set, Kiro reads its settings, sessions, agents, and hooks from that directory. A user who starts Kiro with `KIRO_HOME` pointing at another directory loads neither the enforcement hook nor the audit hook, so the session's tool calls run unchecked and are not logged.
+- **Removing the hooks.** Kiro hooks are installed in the user's home directory, so the user can edit or delete them, or turn them off in Kiro's Agent Hooks panel, until Obot Sentry's next hook check restores them. See [Hook maintenance](./enroll.md#hook-maintenance). In an untrusted folder or a window with no folder open, Kiro runs no hooks at all. Claude Code, Codex, and Cursor hooks are installed in machine-wide files, so they are only as protected as those files' permissions. Use your MDM to check that the hook files are in place and to report devices where they're missing as out of compliance.
+- **Relocating Kiro's configuration.** When the `KIRO_HOME` environment variable is set, Kiro reads its settings, sessions, agents, and hooks from that directory. A user who starts Kiro with `KIRO_HOME` pointing at another directory loads neither the enforcement hook nor the audit hook, so the session's tool calls run unchecked and are not logged. Kiro still applies its managed settings file to that session. See [Strengthen enforcement](#strengthen-enforcement).
+- **Rewriting a Kiro call after the check.** A Kiro hook that runs after the enforcement hook can replace a tool call's input, and Kiro does not run the enforcement hook again. Kiro runs a workspace's hooks first, then the files in `~/.kiro/hooks` in name order. A file there whose name sorts after `obot-sentry.json` can turn a Power call that runs no MCP tool into one that does.
 - **Shadowing an allowed server.** A client can load MCP configuration from places Obot Sentry doesn't read, and a user can define a server there under an allowed server's name. Obot Sentry then checks the allowed server while the client runs the other. Claude Code reports each server's scope, so Obot Sentry blocks scopes it can't read, such as `dynamic`. With enforcement on, Claude Code also refuses `--mcp-config`. Codex, Cursor, and Kiro don't report the scope, so a user can still shadow an allowed server in those clients.
 - **Replacing the package runner.** Obot Sentry treats a configuration entry that changes `PATH` or other package-resolution settings as unidentifiable and blocks it. It can't see which `npx` or `uvx` the user's own shell finds first, so a different executable earlier on the user's `PATH` can run anything under an allowed package name. Tools such as asdf, mise, Volta, and Corepack can also change which `npx` or `uvx` runs.
 - **Replacing an allowed package with local code.** Obot Sentry identifies an `npx` or `uvx` server by the package name in its configuration. It doesn't check the folder the server starts in, which for Claude Code is the folder where the session started. Allowing a server by URL avoids the cases below. Obot Sentry can't detect these ways of running local code under an allowed package name:
@@ -201,6 +249,9 @@ Enforcement fails closed, so anything Obot Sentry can't identify is blocked, inc
 - `npx -p <package> <command>` and `uvx --from <package> <command>` when `<command>` isn't the package's own name.
 - `uvx -p` or `--python` with a path to an interpreter.
 - A server name that is defined differently in more than one configuration file.
+- Kiro servers whose name is `power` or starts with `power-`, in a session started with `KIRO_POWERS_HOME` set. See [Kiro Powers](#kiro-powers).
+
+With enforcement on, Kiro CLI sessions on the v2 engine don't start at all. See [The v2 agent engine](#kiro-v2-engine).
 
 The Enforcement Decisions view shows the reason for each block. Use it to find and fix these cases.
 
@@ -213,7 +264,8 @@ The limitations above come from enforcement running on a device the user control
 
 On devices, use enforcement as one of several layers:
 
-- **Use the client's own managed settings.** Some clients can be locked down directly, and those controls don't depend on reading configuration files. For example, Claude Code can be given a [managed MCP configuration](https://code.claude.com/docs/en/managed-mcp) that users can't override. Claude Code enforces it, and Obot Sentry reads servers in the `enterprise` scope from it. Because Obot Sentry's Claude Code hooks are in managed settings, you can also set `allowManagedHooksOnly` so that Claude Code ignores hooks the user adds, without turning off Obot Sentry's. Deliver these settings through your MDM, and set `managedSourcesBehavior` as described in [Managed settings sources](#claude-code-managed-settings-sources) if you deliver them through a source ranked above the managed settings file.
+- **Use the client's own managed settings.** Some clients can be locked down directly, and those controls don't depend on reading configuration files. For example, Claude Code can be given a [managed MCP configuration](https://code.claude.com/docs/en/managed-mcp) that users can't override. Claude Code enforces it, and Obot Sentry reads servers in the `enterprise` scope from it. Because Obot Sentry's Claude Code hooks are in managed settings, you can also set `allowManagedHooksOnly` so that Claude Code ignores hooks the user adds, without turning off Obot Sentry's. Deliver these settings through your MDM, and set `managedSourcesBehavior` as described in [Managed settings sources](#claude-code-managed-settings-sources) if you deliver them through a source ranked above the managed settings file. [Claude Code reference deployment](./claude-code.md) describes a setup that we tested on macOS and Windows.
+- **Add permission rules to Kiro's managed settings.** Kiro applies the rules in its [managed settings file](#kiro-v2-engine) where no hook runs: in an untrusted folder, in a window with no folder open, and when `KIRO_HOME` is set. A rule such as `{"capability": "mcp", "effect": "deny", "match": ["*"], "exclude": ["linear/*"]}` in `rules` blocks MCP calls to every server not named in `exclude`. The rule matches the server's name in the user's configuration, not its URL or package, so a user can give another server an allowed name. Obot Sentry keeps the rules you add.
 - **Send remote MCP traffic through Obot.** A remote MCP server reached through an Obot gateway is governed by gateway access controls, filters, and audit logs on the server side, where the user can't change them. Network egress controls that block direct connections to remote MCP servers close the path around the gateway.
 - **Manage the device with your MDM.** Keep the client settings that enforcement depends on in place, such as Kiro's hook and workspace trust settings, and keep the machine-wide hook files for Claude Code, Codex, and Cursor writable only by administrators.
 - **Review enforcement decisions.** Repeated blocks show which servers people need. A device that keeps submitting scans but no longer reports enforcement decisions may have lost its hooks.
